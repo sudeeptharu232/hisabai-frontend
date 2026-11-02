@@ -66,6 +66,9 @@ class Expense {
     this.taxPaisa,
     this.originalDateText,
     this.notes,
+    this.items = const [],
+    this.itemsLoaded = false,
+    this.itemsTotalPaisa,
   });
 
   factory Expense.fromJson(Map<String, dynamic> json) {
@@ -86,11 +89,22 @@ class Expense {
       category: ExpenseCategory.fromJson(categoryJson),
       expenseDate: DateTime.parse(json['expense_date'] as String),
       originalDateText: json['original_date_text'] as String?,
-      originalCalendar: PrintedCalendar.fromApi(
-        json['original_calendar'] as String,
-      ),
+      originalCalendar:
+          PrintedCalendar.fromApi(json['original_calendar'] as String),
       notes: json['notes'] as String?,
+      // The list endpoint has no `items` key at all; show/create/update always do.
+      items: _parseItems(json['items']),
+      itemsLoaded: json['items'] is List,
+      itemsTotalPaisa: json['items_total_paisa'] as int?,
     );
+  }
+
+  static List<ExpenseItem> _parseItems(Object? value) {
+    if (value is! List) return const [];
+    return [
+      for (final item in value)
+        if (item is Map<String, dynamic>) ExpenseItem.fromJson(item),
+    ];
   }
 
   final String id;
@@ -105,6 +119,87 @@ class Expense {
   final String? originalDateText;
   final PrintedCalendar originalCalendar;
   final String? notes;
+
+  /// The saved items, in receipt order. Empty for an expense without items AND for an
+  /// expense that came from the list: check [itemsLoaded] before saying "no items".
+  final List<ExpenseItem> items;
+
+  /// True when this expense came from a response that included its items (not the list).
+  final bool itemsLoaded;
+
+  /// The SUM of the confirmed line totals (null when there are none). Information only:
+  /// it does not have to equal [amountPaisa].
+  final int? itemsTotalPaisa;
+}
+
+/// One saved line of an expense. Money is integer paisa, quantity integer thousandths.
+class ExpenseItem {
+  const ExpenseItem({
+    required this.id,
+    required this.name,
+    required this.lineTotalPaisa,
+    this.position = 0,
+    this.quantityMilli,
+    this.unitPricePaisa,
+    this.calculatedLineTotalPaisa,
+    this.lineTotalMatches,
+  });
+
+  factory ExpenseItem.fromJson(Map<String, dynamic> json) {
+    return ExpenseItem(
+      id: json['id'] as String,
+      position: (json['position'] as int?) ?? 0,
+      name: json['name'] as String,
+      quantityMilli: json['quantity_milli'] as int?,
+      unitPricePaisa: json['unit_price_paisa'] as int?,
+      lineTotalPaisa: json['line_total_paisa'] as int,
+      calculatedLineTotalPaisa: json['calculated_line_total_paisa'] as int?,
+      lineTotalMatches: json['line_total_matches'] as bool?,
+    );
+  }
+
+  final String id;
+  final int position;
+  final String name;
+  final int? quantityMilli;
+  final int? unitPricePaisa;
+
+  /// The amount the person confirmed. Never recomputed.
+  final int lineTotalPaisa;
+
+  /// Quantity x unit price, when both are known. A comparison only.
+  final int? calculatedLineTotalPaisa;
+
+  /// False means the confirmed total differs from quantity x unit price by more than the
+  /// rounding tolerance. Null when it cannot be compared.
+  final bool? lineTotalMatches;
+}
+
+/// An item as it is sent to the server. [id] is set for an item that already exists
+/// (it is updated); an item without one is created. Items missing from the list that is
+/// sent are removed.
+class ExpenseItemInput {
+  const ExpenseItemInput({
+    required this.name,
+    required this.lineTotalPaisa,
+    this.id,
+    this.quantityMilli,
+    this.unitPricePaisa,
+  });
+
+  final String? id;
+  final String name;
+  final int? quantityMilli;
+  final int? unitPricePaisa;
+  final int lineTotalPaisa;
+
+  Map<String, Object?> toJson() => {
+        if (id != null) 'id': id,
+        'name': name,
+        'quantity_milli': quantityMilli,
+        'unit_price_paisa': unitPricePaisa,
+        'line_total_paisa': lineTotalPaisa,
+      };
 }
 
 class ExpensePage {
@@ -136,6 +231,7 @@ class ExpenseInput {
     this.subtotalPaisa,
     this.taxPaisa,
     this.notes,
+    this.items,
   });
 
   final String merchantName;
@@ -148,17 +244,23 @@ class ExpenseInput {
   final int? taxPaisa;
   final String? notes;
 
+  /// NULL (the default) means "do not touch the items": the `items` key is not sent at all,
+  /// so editing ordinary expense fields can never remove saved items. A list replaces the
+  /// whole collection on the server (an empty list removes every item).
+  final List<ExpenseItemInput>? items;
+
   Map<String, Object?> toJson() => {
-    'merchant_name': merchantName.trim(),
-    'amount_paisa': amountPaisa,
-    'category_id': categoryId,
-    'expense_date': formatApiDate(expenseDate),
-    'original_calendar': originalCalendar.apiValue,
-    'original_date_text': _blankToNull(originalDateText),
-    'subtotal_paisa': subtotalPaisa,
-    'tax_paisa': taxPaisa,
-    'notes': _blankToNull(notes),
-  };
+        'merchant_name': merchantName.trim(),
+        'amount_paisa': amountPaisa,
+        'category_id': categoryId,
+        'expense_date': formatApiDate(expenseDate),
+        'original_calendar': originalCalendar.apiValue,
+        'original_date_text': _blankToNull(originalDateText),
+        'subtotal_paisa': subtotalPaisa,
+        'tax_paisa': taxPaisa,
+        'notes': _blankToNull(notes),
+        if (items != null) 'items': [for (final item in items!) item.toJson()],
+      };
 
   static String? _blankToNull(String? value) {
     final trimmed = value?.trim();

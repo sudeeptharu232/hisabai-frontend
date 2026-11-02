@@ -39,7 +39,10 @@ class ExpenseRepository {
       if (from != null) 'from': formatApiDate(from),
       if (to != null) 'to': formatApiDate(to),
     };
-    final json = await _api.get('${_base(businessId)}/expenses', query: params);
+    final json = await _api.get(
+      '${_base(businessId)}/expenses',
+      query: params,
+    );
     return parseResponse(() {
       final meta = json['meta'] as Map<String, dynamic>;
       return ExpensePage(
@@ -60,10 +63,37 @@ class ExpenseRepository {
     );
   }
 
-  Future<Expense> createExpense(String businessId, ExpenseInput input) async {
+  /// [idempotencyKey] (see `newIdempotencyKey`) lets the server recognise a retry of this
+  /// same request, so a timeout followed by a retry cannot create two expenses.
+  Future<Expense> createExpense(
+    String businessId,
+    ExpenseInput input, {
+    String? idempotencyKey,
+  }) async {
     final json = await _api.post(
       '${_base(businessId)}/expenses',
       body: input.toJson(),
+      extraHeaders:
+          idempotencyKey == null ? null : {'Idempotency-Key': idempotencyKey},
+    );
+    return parseResponse(
+      () => Expense.fromJson(json['data'] as Map<String, dynamic>),
+    );
+  }
+
+  /// Replaces ALL the items of an expense with [items] (one transaction on the server).
+  /// Sends only `items`: no other field of the expense is touched. Returns the updated
+  /// expense, including its items.
+  Future<Expense> saveItems(
+    String businessId,
+    String expenseId,
+    List<ExpenseItemInput> items,
+  ) async {
+    final json = await _api.patch(
+      '${_base(businessId)}/expenses/$expenseId',
+      body: {
+        'items': [for (final item in items) item.toJson()],
+      },
     );
     return parseResponse(
       () => Expense.fromJson(json['data'] as Map<String, dynamic>),

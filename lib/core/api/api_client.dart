@@ -18,8 +18,8 @@ class ApiClient {
     required http.Client httpClient,
     required TokenStore tokenStore,
     this.timeout = const Duration(seconds: 15),
-  }) : _http = httpClient,
-       _tokenStore = tokenStore;
+  })  : _http = httpClient,
+        _tokenStore = tokenStore;
 
   final ApiConfig config;
   final Duration timeout;
@@ -38,12 +38,21 @@ class ApiClient {
     return _send('GET', path, query: query, authenticated: authenticated);
   }
 
+  /// [extraHeaders] are added to the request (for example `Idempotency-Key`). They never
+  /// replace the authentication or content-type headers.
   Future<Map<String, dynamic>> post(
     String path, {
     Map<String, Object?>? body,
+    Map<String, String>? extraHeaders,
     bool authenticated = true,
   }) {
-    return _send('POST', path, body: body, authenticated: authenticated);
+    return _send(
+      'POST',
+      path,
+      body: body,
+      extraHeaders: extraHeaders,
+      authenticated: authenticated,
+    );
   }
 
   Future<Map<String, dynamic>> patch(
@@ -118,9 +127,11 @@ class ApiClient {
     String path, {
     Map<String, Object?>? body,
     Map<String, String>? query,
+    Map<String, String>? extraHeaders,
     required bool authenticated,
   }) async {
     final headers = <String, String>{'Accept': 'application/json'};
+    if (extraHeaders != null) headers.addAll(extraHeaders);
     if (body != null) {
       headers['Content-Type'] = 'application/json';
     }
