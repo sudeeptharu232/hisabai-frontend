@@ -74,20 +74,63 @@ class ItemsTotalSummary extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            'Items total (calculated by the app): ${formatNpr(items)}',
+          // Text(
+          //   'Items total (calculated by the app): ${formatNpr(items)}',
+          //   key: const Key('line-items-total'),
+          //   style: Theme.of(context).textTheme.bodyMedium,
+          // ),
+          Text.rich(
+            TextSpan(
+              children: [
+                TextSpan(
+                  text: 'Items total (calculated by the app): ',
+                  style: Theme.of(context).textTheme.bodyMedium,
+                ),
+                TextSpan(
+                  text: formatNpr(items),
+                  style: const TextStyle(color: Colors.red, fontWeight: FontWeight.bold),
+                ),
+              ],
+            ),
             key: const Key('line-items-total'),
-            style: Theme.of(context).textTheme.bodyMedium,
           ),
           if (differs) ...[
             const SizedBox(height: 4),
-            Text(
-              'The expense total is ${formatNpr(expense)}, which differs from the '
-              'items total by ${formatNpr((expense - items).abs())}. That is allowed: '
-              'tax, a discount or items that are not listed can explain it. The '
-              'expense total is not changed.',
+            // Text(
+            //   'The expense total is ${formatNpr(expense)}, which differs from the '
+            //   'items total by ${formatNpr((expense - items).abs())}. That is allowed: '
+            //   'tax, a discount or items that are not listed can explain it. The '
+            //   'expense total is not changed.',
+            //   key: const Key('line-items-difference'),
+            //   style: Theme.of(context).textTheme.bodySmall,
+            // ),
+            Text.rich(
+              TextSpan(
+                children: [
+                  TextSpan(
+                    text: 'The expense total is ',
+                  ),
+                  TextSpan(
+                    text: formatNpr(expense),
+                    style: const TextStyle(
+                      color: Colors.green,
+                      fontWeight: FontWeight.bold,
+                    )
+                  ),
+                  TextSpan(
+                    text: ', which differs from the items total by ',
+                  ),
+                  TextSpan(
+                    text: formatNpr((expense - items).abs()),
+                    style: const TextStyle(color: Colors.red, fontWeight: FontWeight.bold),
+                  ),
+                  TextSpan(
+                    text: '. That is allowed: tax, a discount or items that are not listed can explain it. The expense total is not changed.',
+                  ),
+                ],
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
               key: const Key('line-items-difference'),
-              style: Theme.of(context).textTheme.bodySmall,
             ),
           ],
         ],

@@ -74,6 +74,7 @@ class _ReceiptReviewScreenState extends State<ReceiptReviewScreen> {
   bool _saving = false;
   String? _formError;
   String? _dateError;
+  String? _categoryError;
   Map<String, String> _fieldErrors = const {};
 
   ReceiptExtraction get _extraction => widget.extraction;
@@ -92,10 +93,27 @@ class _ReceiptReviewScreenState extends State<ReceiptReviewScreen> {
     _date = prefill.expenseDate;
     _calendar = prefill.originalCalendar;
     _items = ExpenseItemsController.fromReceipt(_extraction.lineItems);
+    //=====
+    // Keep Total in sync with the calculated sum of line items
+    _items.addListener(_syncAmountFromItems);
+    _syncAmountFromItems(); // fill immediately if items already have amounts
+  }
+  //=====
+  void _syncAmountFromItems() {
+    final calculated = _items.totalPaisa;
+    if (calculated == null) return;
+
+    final text = _paisaText(calculated);
+    if (_amount.text != text) {
+      _amount.text = text;
+      // The TextFormField already has onChanged: (_) => setState(() {}),
+      // so the UI will refresh.
+    }
   }
 
   @override
   void dispose() {
+    _items.removeListener(_syncAmountFromItems);//=====
     _merchant.dispose();
     _amount.dispose();
     _subtotal.dispose();
@@ -152,6 +170,7 @@ class _ReceiptReviewScreenState extends State<ReceiptReviewScreen> {
       _formError = null;
       _fieldErrors = const {};
       _dateError = ExpenseValidators.date(_date, _today);
+      _categoryError = ExpenseValidators.category(_categoryId);
     });
     final valid = _formKey.currentState?.validate() ?? false;
     final itemsValid = _items.validate();
@@ -203,6 +222,7 @@ class _ReceiptReviewScreenState extends State<ReceiptReviewScreen> {
       setState(() {
         _fieldErrors = errors;
         _dateError = _fieldErrors['expense_date'];
+        _categoryError = _fieldErrors['category_id'];
         _formError = (_fieldErrors.isEmpty || onItems) ? (errors['items'] ?? e.message) : null;
       });
       _formKey.currentState?.validate();
@@ -518,15 +538,19 @@ class _ReceiptReviewScreenState extends State<ReceiptReviewScreen> {
         initialValue: _categoryId,
         isExpanded: true,
         hint: const Text('Choose a category'),
-        decoration: const InputDecoration(
-          labelText: 'Category',
-          border: OutlineInputBorder(),
+        decoration: InputDecoration(
+          labelText: 'Category - required',
+          border: const OutlineInputBorder(),
+          errorText: _categoryError
         ),
         items: [
           for (final c in widget.categories)
             DropdownMenuItem<String>(value: c.id, child: Text(c.name)),
         ],
-        onChanged: _saving ? null : (v) => setState(() => _categoryId = v),
+        onChanged: _saving ? null : (v) => setState(() {
+          _categoryId = v;
+          _categoryError = null;
+        }),
         validator: (v) => ExpenseValidators.category(v) ?? _server('category_id'),
       ),
       const SizedBox(height: 16),

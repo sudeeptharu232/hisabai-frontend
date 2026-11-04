@@ -12,7 +12,8 @@ class ApiConfig {
   static const ApiConfig fromEnvironment = ApiConfig(
     baseUrl: String.fromEnvironment(
       'API_BASE_URL',
-      defaultValue: 'http://10.0.2.2:8000',
+      // defaultValue: 'http://10.0.2.2:8000',
+      defaultValue: 'https://hisabai-boj0.onrender.com',
     ),
   );
 
