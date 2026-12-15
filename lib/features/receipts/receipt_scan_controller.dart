@@ -38,6 +38,7 @@ class ReceiptScanController extends ChangeNotifier {
   PreparedReceiptImage? _image;
   String? _error;
   bool _disposed = false;
+  bool _photoWasRecovered = false;
 
   ReceiptScanStatus get status => _status;
   PreparedReceiptImage? get image => _image;
@@ -51,6 +52,10 @@ class ReceiptScanController extends ChangeNotifier {
 
   bool get canExtract => _image != null && !busy;
 
+  /// True when the current photo was brought back after Android ended the app while the camera
+  /// was open. The screen says so, so the person knows to check it.
+  bool get photoWasRecovered => _photoWasRecovered;
+
   /// Opens the camera or gallery. Cancelling changes nothing (an earlier photo is
   /// kept). Ignored while something else is in progress.
   Future<void> pick(ImageSource source) async {
@@ -61,7 +66,33 @@ class ReceiptScanController extends ChangeNotifier {
 
     try {
       final picked = await _imagePicker.pick(source);
-      if (picked != null) _image = picked;
+      if (picked != null) {
+        _image = picked;
+        _photoWasRecovered = false;
+      }
+    } on ReceiptImageException catch (e) {
+      _error = e.message;
+    }
+    _status = _image == null ? ReceiptScanStatus.idle : ReceiptScanStatus.ready;
+    _notify();
+  }
+
+  /// Brings back a photo that was taken just before Android ended the app, if there is one.
+  /// It becomes the current photo and waits there: it is NEVER sent from here. The person
+  /// still has to look at it and tap "Read receipt". Does nothing when a photo is already
+  /// chosen or something is in progress; an empty recovery is silent; a failed one says so.
+  Future<void> recoverLostPhoto() async {
+    if (busy || _image != null) return;
+    _status = ReceiptScanStatus.preparing;
+    _error = null;
+    _notify();
+
+    try {
+      final recovered = await _imagePicker.recoverLost();
+      if (recovered != null && _image == null) {
+        _image = recovered;
+        _photoWasRecovered = true;
+      }
     } on ReceiptImageException catch (e) {
       _error = e.message;
     }
@@ -96,6 +127,7 @@ class ReceiptScanController extends ChangeNotifier {
   void clear() {
     if (busy) return;
     _image = null;
+    _photoWasRecovered = false;
     _error = null;
     _status = ReceiptScanStatus.idle;
     _notify();

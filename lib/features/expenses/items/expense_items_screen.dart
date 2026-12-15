@@ -54,7 +54,9 @@ class _ExpenseItemsScreenState extends State<ExpenseItemsScreen> {
       builder: (context) => AlertDialog(
         key: const Key('discard-dialog'),
         title: const Text('Discard your changes?'),
-        content: const Text('The changes you made to the items have not been saved.'),
+        content: const Text(
+          'The changes you made to the items have not been saved.',
+        ),
         actions: [
           TextButton(
             key: const Key('discard-keep-editing'),
@@ -105,7 +107,13 @@ class _ExpenseItemsScreenState extends State<ExpenseItemsScreen> {
       if (!mounted) return;
       final errors = e.fieldMessages();
       final placed = _controller.applyServerErrors(errors);
-      setState(() => _error = errors['items'] ?? (placed ? 'Some items were refused. Fix them and save again.' : e.message));
+      setState(
+        () => _error =
+            errors['items'] ??
+            (placed
+                ? 'Some items were refused. Fix them and save again.'
+                : e.message),
+      );
     } on ApiException catch (e) {
       if (!mounted) return;
       setState(() => _error = e.message);

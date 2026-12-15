@@ -10,6 +10,7 @@ import 'features/health/health_screen.dart';
 import 'features/expenses/expense_repository.dart';
 import 'features/receipts/receipt_repository.dart';
 import 'features/home/home_screen.dart';
+import 'ui/app_theme.dart';
 
 class HisabAiApp extends StatelessWidget {
   const HisabAiApp({
@@ -31,7 +32,7 @@ class HisabAiApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'HisabAI',
-      theme: ThemeData(colorSchemeSeed: Colors.teal, useMaterial3: true),
+      theme: AppTheme.light(),
       home: AuthGate(
         auth: auth,
         healthClient: healthClient,
@@ -63,11 +64,39 @@ class AuthGate extends StatefulWidget {
 
 class _AuthGateState extends State<AuthGate> {
   bool _registering = false;
+  late AuthStatus _previousStatus;
 
   @override
   void initState() {
     super.initState();
+    _previousStatus = widget.auth.status;
+    widget.auth.addListener(_onAuthChanged);
     unawaited(widget.auth.restore());
+  }
+
+  @override
+  void dispose() {
+    widget.auth.removeListener(_onAuthChanged);
+    super.dispose();
+  }
+
+  /// When the session ends (a 401 on any screen, or signing out), screens that were pushed on
+  /// top of this one would otherwise stay visible with the old business's data: this widget
+  /// only swaps what is underneath them. Remove them so only the sign-in flow remains.
+  /// A temporary network failure (restoreFailed) is not a session end and does not do this.
+  void _onAuthChanged() {
+    final status = widget.auth.status;
+    final wasSignedOut = _previousStatus == AuthStatus.unauthenticated;
+    _previousStatus = status;
+    if (status != AuthStatus.unauthenticated || wasSignedOut) return;
+
+    _registering =
+        false; // always land on sign-in, not on a half-opened register form
+    // After this frame, which builds the sign-in screen, never in the middle of a build.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      Navigator.of(context).popUntil((route) => route.isFirst);
+    });
   }
 
   void _openConnectionCheck() {

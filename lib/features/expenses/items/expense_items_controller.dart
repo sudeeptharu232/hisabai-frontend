@@ -14,10 +14,10 @@ class ItemRow {
     String quantity = '',
     String unitPrice = '',
     String lineTotal = '',
-  })  : name = TextEditingController(text: name),
-        quantity = TextEditingController(text: quantity),
-        unitPrice = TextEditingController(text: unitPrice),
-        lineTotal = TextEditingController(text: lineTotal);
+  }) : name = TextEditingController(text: name),
+       quantity = TextEditingController(text: quantity),
+       unitPrice = TextEditingController(text: unitPrice),
+       lineTotal = TextEditingController(text: lineTotal);
 
   final int key;
 
@@ -198,6 +198,16 @@ class ExpenseItemsController extends ChangeNotifier {
     return sum;
   }
 
+  /// True when there is at least one item and EVERY item has an amount that can be read.
+  /// [totalPaisa] adds up only the amounts it can read, so while this is false that sum is
+  /// partial and must not be offered as a total (an unreadable or missing amount would
+  /// silently be counted as zero).
+  bool get totalIsComplete {
+    final kept = _kept;
+    if (kept.isEmpty) return false;
+    return kept.every((row) => _amount(row.lineTotal.text) != null);
+  }
+
   static int? _amount(String text) =>
       text.trim().isEmpty ? null : parseRupeesToPaisa(text);
 
@@ -209,14 +219,18 @@ class ExpenseItemsController extends ChangeNotifier {
     if (unit > maxPaisa || total > maxPaisa) return null;
     final calculated = calculatedLineTotalPaisa(unit, milli);
     if (lineTotalMatches(calculated, total)) return null;
-    return ItemMismatch(row: row, calculatedPaisa: calculated, enteredPaisa: total);
+    return ItemMismatch(
+      row: row,
+      calculatedPaisa: calculated,
+      enteredPaisa: total,
+    );
   }
 
   /// Every kept row whose amount differs from quantity x unit price.
   List<ItemMismatch> get mismatches => [
-        for (final row in _kept)
-          if (mismatchOf(row) case final m?) m,
-      ];
+    for (final row in _kept)
+      if (mismatchOf(row) case final m?) m,
+  ];
 
   /// Checks every kept row and records the messages on the rows. Returns true when all
   /// are fine (completely empty rows are ignored).
@@ -249,7 +263,8 @@ class ExpenseItemsController extends ChangeNotifier {
   }
 
   static String? _amountError(String text, {required bool required}) {
-    if (text.trim().isEmpty) return required ? 'Enter the amount for this item' : null;
+    if (text.trim().isEmpty)
+      return required ? 'Enter the amount for this item' : null;
     final paisa = parseRupeesToPaisa(text);
     if (paisa == null) return 'Enter an amount like 100.00';
     if (paisa > maxPaisa) return 'The amount is too large';

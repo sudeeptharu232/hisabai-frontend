@@ -13,6 +13,7 @@ class ExpenseItemsEditor extends StatelessWidget {
     required this.controller,
     this.enabled = true,
     this.expenseTotalPaisa,
+    this.onUseItemsTotal,
   });
 
   final ExpenseItemsController controller;
@@ -23,6 +24,11 @@ class ExpenseItemsEditor extends StatelessWidget {
   /// The expense's own total, to show how the items compare with it. Null hides that line.
   final int? expenseTotalPaisa;
 
+  /// When set, a "Use items total" button is offered (only while every item has a readable
+  /// amount) and this runs when it is tapped. Nothing changes the expense total unless the
+  /// person taps it. Null (the default) keeps the editor exactly as it was.
+  final VoidCallback? onUseItemsTotal;
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -32,17 +38,23 @@ class ExpenseItemsEditor extends StatelessWidget {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (rows.isEmpty) const Text('No items yet.', key: Key('items-empty')),
-            for (final row in rows) _ItemCard(controller: controller, row: row, enabled: enabled),
+            if (rows.isEmpty)
+              const Text('No items yet.', key: Key('items-empty')),
+            for (final row in rows)
+              _ItemCard(controller: controller, row: row, enabled: enabled),
             TextButton.icon(
               key: const Key('add-line-item'),
               icon: const Icon(Icons.add),
               label: const Text('Add item'),
-              onPressed: enabled && controller.canAddMore ? controller.addRow : null,
+              onPressed: enabled && controller.canAddMore
+                  ? controller.addRow
+                  : null,
             ),
             ItemsTotalSummary(
               itemsTotalPaisa: controller.totalPaisa,
               expenseTotalPaisa: expenseTotalPaisa,
+              itemsTotalIsComplete: controller.totalIsComplete,
+              onUseItemsTotal: enabled ? onUseItemsTotal : null,
             ),
           ],
         );
@@ -58,10 +70,18 @@ class ItemsTotalSummary extends StatelessWidget {
     super.key,
     required this.itemsTotalPaisa,
     required this.expenseTotalPaisa,
+    this.itemsTotalIsComplete = true,
+    this.onUseItemsTotal,
   });
 
   final int? itemsTotalPaisa;
   final int? expenseTotalPaisa;
+
+  /// False when some item has no readable amount, so [itemsTotalPaisa] is only a partial sum.
+  final bool itemsTotalIsComplete;
+
+  /// Null hides the "Use items total" action and the incomplete-total note.
+  final VoidCallback? onUseItemsTotal;
 
   @override
   Widget build(BuildContext context) {
@@ -88,7 +108,10 @@ class ItemsTotalSummary extends StatelessWidget {
                 ),
                 TextSpan(
                   text: formatNpr(items),
-                  style: const TextStyle(color: Colors.red, fontWeight: FontWeight.bold),
+                  style: const TextStyle(
+                    color: Colors.red,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
               ],
             ),
@@ -107,31 +130,52 @@ class ItemsTotalSummary extends StatelessWidget {
             Text.rich(
               TextSpan(
                 children: [
-                  TextSpan(
-                    text: 'The expense total is ',
-                  ),
+                  TextSpan(text: 'The expense total is '),
                   TextSpan(
                     text: formatNpr(expense),
                     style: const TextStyle(
                       color: Colors.green,
                       fontWeight: FontWeight.bold,
-                    )
+                    ),
                   ),
-                  TextSpan(
-                    text: ', which differs from the items total by ',
-                  ),
+                  TextSpan(text: ', which differs from the items total by '),
                   TextSpan(
                     text: formatNpr((expense - items).abs()),
-                    style: const TextStyle(color: Colors.red, fontWeight: FontWeight.bold),
+                    style: const TextStyle(
+                      color: Colors.red,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                   TextSpan(
-                    text: '. That is allowed: tax, a discount or items that are not listed can explain it. The expense total is not changed.',
+                    text:
+                        '. That is allowed: tax, a discount or items that are not listed can explain it. The expense total is not changed.',
                   ),
                 ],
                 style: Theme.of(context).textTheme.bodySmall,
               ),
               key: const Key('line-items-difference'),
             ),
+          ],
+          if (onUseItemsTotal != null) ...[
+            if (!itemsTotalIsComplete)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  'Some items have no readable amount, so this items total is '
+                  'incomplete and cannot be used as the expense total.',
+                  key: const Key('line-items-incomplete'),
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              )
+            else if (expense == null || differs)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(
+                  key: const Key('use-items-total'),
+                  onPressed: onUseItemsTotal,
+                  child: Text('Use items total (${formatNpr(items)})'),
+                ),
+              ),
           ],
         ],
       ),
@@ -167,8 +211,12 @@ class _ItemCard extends StatelessWidget {
         key: Key(keyName),
         controller: text,
         enabled: enabled,
-        keyboardType: numeric ? const TextInputType.numberWithOptions(decimal: true) : null,
-        textCapitalization: numeric ? TextCapitalization.none : TextCapitalization.sentences,
+        keyboardType: numeric
+            ? const TextInputType.numberWithOptions(decimal: true)
+            : null,
+        textCapitalization: numeric
+            ? TextCapitalization.none
+            : TextCapitalization.sentences,
         decoration: InputDecoration(
           labelText: label,
           errorText: error,
@@ -249,14 +297,20 @@ class _ItemCard extends StatelessWidget {
                 'the receipt shows it (a discount on the row, say); the amount you '
                 'entered is kept.',
                 key: Key('item-mismatch-$k'),
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(color: scheme.tertiary),
+                style: Theme.of(
+                  context,
+                ).textTheme.bodySmall?.copyWith(color: scheme.tertiary),
               ),
               Align(
                 alignment: Alignment.centerLeft,
                 child: TextButton(
                   key: Key('item-use-calculated-$k'),
-                  onPressed: enabled ? () => controller.useCalculatedTotal(row) : null,
-                  child: Text('Use ${formatNpr(mismatch.calculatedPaisa)} instead'),
+                  onPressed: enabled
+                      ? () => controller.useCalculatedTotal(row)
+                      : null,
+                  child: Text(
+                    'Use ${formatNpr(mismatch.calculatedPaisa)} instead',
+                  ),
                 ),
               ),
             ],

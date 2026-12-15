@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../core/api/api_exception.dart';
+import '../../core/idempotency/idempotency_key.dart';
 import '../../core/money/money.dart';
 import 'expense_models.dart';
 import 'expense_repository.dart';
@@ -48,6 +49,17 @@ class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
   String? _formError;
   String? _dateError;
   Map<String, String> _fieldErrors = const {};
+
+  /// Sent as the Idempotency-Key header when CREATING an expense. One key per "add this
+  /// expense" action: it is created on the first save and kept for every retry, because after
+  /// a timeout or a lost connection nobody knows whether the server saved the expense. It is
+  /// never replaced automatically; leaving this screen ends the action (a new form, a new key).
+  /// Edits (PATCH) never use it.
+  String? _pendingKey;
+
+  /// The server said this action's key was already used for a different expense, so an earlier
+  /// attempt may have been saved. Saving is blocked until the person has checked the list.
+  bool _keyConflict = false;
 
   bool get _editing => widget.existing != null;
 
@@ -121,6 +133,8 @@ class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
   }
 
   Future<void> _submit() async {
+    // After a key conflict nothing is sent until the person has checked the expense list.
+    if (_keyConflict) return;
     setState(() {
       _formError = null;
       _fieldErrors = const {};
@@ -146,13 +160,24 @@ class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
     setState(() => _busy = true);
     try {
       final existing = widget.existing;
-      final saved = existing == null
-          ? await widget.repository.createExpense(widget.businessId, input)
-          : await widget.repository.updateExpense(
-              widget.businessId,
-              existing.id,
-              input,
-            );
+      final Expense saved;
+      if (existing == null) {
+        // The same key for every attempt of this save (see [_pendingKey]).
+        final key = _pendingKey ??= newIdempotencyKey();
+        saved = await widget.repository.createExpense(
+          widget.businessId,
+          input,
+          idempotencyKey: key,
+        );
+        // Confirmed saved: this action is finished.
+        _pendingKey = null;
+      } else {
+        saved = await widget.repository.updateExpense(
+          widget.businessId,
+          existing.id,
+          input,
+        );
+      }
       if (!mounted) return;
       Navigator.of(context).pop(saved);
     } on ValidationException catch (e) {
@@ -163,7 +188,25 @@ class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
         _formError = _fieldErrors.isEmpty ? e.message : null;
       });
       _formKey.currentState?.validate();
+    } on ConflictException catch (e) {
+      if (!mounted) return;
+      if (e.code == 'idempotency_key_reused') {
+        // An earlier attempt of THIS action may have been saved (the form was changed after
+        // a timeout, so the retry no longer matches it). Do not create anything else: keep
+        // the key, block saving, and ask the person to look at the list first.
+        setState(() {
+          _keyConflict = true;
+          _formError =
+              'An earlier attempt to save this expense may already have '
+              'gone through. Go back and check your expense list before saving '
+              'again.';
+        });
+      } else {
+        setState(() => _formError = e.message);
+      }
     } on ApiException catch (e) {
+      // Timeouts, lost connections and server errors land here. The key is KEPT, so tapping
+      // Save again retries the same request instead of risking a second expense.
       if (!mounted) return;
       setState(() => _formError = e.message);
     } finally {
@@ -334,7 +377,9 @@ class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
               const SizedBox(height: 24),
               FilledButton(
                 key: const Key('expense-save'),
-                onPressed: _busy ? null : () => unawaited(_submit()),
+                onPressed: (_busy || _keyConflict)
+                    ? null
+                    : () => unawaited(_submit()),
                 child: _busy
                     ? const SizedBox(
                         height: 20,

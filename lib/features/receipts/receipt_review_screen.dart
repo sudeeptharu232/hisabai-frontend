@@ -93,27 +93,25 @@ class _ReceiptReviewScreenState extends State<ReceiptReviewScreen> {
     _date = prefill.expenseDate;
     _calendar = prefill.originalCalendar;
     _items = ExpenseItemsController.fromReceipt(_extraction.lineItems);
-    //=====
-    // Keep Total in sync with the calculated sum of line items
-    _items.addListener(_syncAmountFromItems);
-    _syncAmountFromItems(); // fill immediately if items already have amounts
+    // The Total field is NOT tied to the line items: it starts from the server's prefill and
+    // only the person changes it (typing, or the explicit "Use items total" action).
   }
-  //=====
-  void _syncAmountFromItems() {
-    final calculated = _items.totalPaisa;
-    if (calculated == null) return;
 
-    final text = _paisaText(calculated);
-    if (_amount.text != text) {
-      _amount.text = text;
-      // The TextFormField already has onChanged: (_) => setState(() {}),
-      // so the UI will refresh.
-    }
+  /// "Use items total": the one way the line items can change the Total field, and only
+  /// when the person asks. Refused while any item has no readable amount, because the sum
+  /// would then be partial.
+  void _useItemsTotal() {
+    final total = _items.totalPaisa;
+    if (total == null || !_items.totalIsComplete) return;
+    setState(() {
+      _amount.text = _paisaText(total);
+      // A server message about the old total no longer applies to the new one.
+      _fieldErrors = {..._fieldErrors}..remove('amount_paisa');
+    });
   }
 
   @override
   void dispose() {
-    _items.removeListener(_syncAmountFromItems);//=====
     _merchant.dispose();
     _amount.dispose();
     _subtotal.dispose();
@@ -135,7 +133,9 @@ class _ReceiptReviewScreenState extends State<ReceiptReviewScreen> {
     final picked = await showDatePicker(
       context: context,
       // Where the calendar opens. The date stays unset until the person confirms one.
-      initialDate: (current == null || current.isAfter(today)) ? today : current,
+      initialDate: (current == null || current.isAfter(today))
+          ? today
+          : current,
       firstDate: DateTime(2000),
       lastDate: today,
       helpText: 'Date of the expense (AD)',
@@ -153,8 +153,9 @@ class _ReceiptReviewScreenState extends State<ReceiptReviewScreen> {
     if (own != null) return own;
     final consistency = ExpenseValidators.moneyConsistency(
       amountPaisa: parseRupeesToPaisa(_amount.text),
-      subtotalPaisa:
-          _subtotal.text.trim().isEmpty ? null : parseRupeesToPaisa(_subtotal.text),
+      subtotalPaisa: _subtotal.text.trim().isEmpty
+          ? null
+          : parseRupeesToPaisa(_subtotal.text),
       taxPaisa: value == null || value.trim().isEmpty
           ? null
           : parseRupeesToPaisa(value),
@@ -196,8 +197,9 @@ class _ReceiptReviewScreenState extends State<ReceiptReviewScreen> {
       expenseDate: date,
       originalCalendar: _calendar,
       originalDateText: _printedDate.text,
-      subtotalPaisa:
-          _subtotal.text.trim().isEmpty ? null : parseRupeesToPaisa(_subtotal.text),
+      subtotalPaisa: _subtotal.text.trim().isEmpty
+          ? null
+          : parseRupeesToPaisa(_subtotal.text),
       taxPaisa: _tax.text.trim().isEmpty ? null : parseRupeesToPaisa(_tax.text),
       notes: _notes.text,
       items: _items.toInputs(),
@@ -210,8 +212,11 @@ class _ReceiptReviewScreenState extends State<ReceiptReviewScreen> {
 
     setState(() => _saving = true);
     try {
-      final saved = await widget.expenseRepository
-          .createExpense(widget.businessId, input, idempotencyKey: key);
+      final saved = await widget.expenseRepository.createExpense(
+        widget.businessId,
+        input,
+        idempotencyKey: key,
+      );
       if (!mounted) return;
       Navigator.of(context).pop(saved);
     } on ValidationException catch (e) {
@@ -223,7 +228,9 @@ class _ReceiptReviewScreenState extends State<ReceiptReviewScreen> {
         _fieldErrors = errors;
         _dateError = _fieldErrors['expense_date'];
         _categoryError = _fieldErrors['category_id'];
-        _formError = (_fieldErrors.isEmpty || onItems) ? (errors['items'] ?? e.message) : null;
+        _formError = (_fieldErrors.isEmpty || onItems)
+            ? (errors['items'] ?? e.message)
+            : null;
       });
       _formKey.currentState?.validate();
     } on ConflictException catch (e) {
@@ -326,7 +333,10 @@ class _ReceiptReviewScreenState extends State<ReceiptReviewScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Things to check', style: Theme.of(context).textTheme.titleSmall),
+            Text(
+              'Things to check',
+              style: Theme.of(context).textTheme.titleSmall,
+            ),
             const SizedBox(height: 8),
             for (final warning in _extraction.warnings)
               Padding(
@@ -417,7 +427,11 @@ class _ReceiptReviewScreenState extends State<ReceiptReviewScreen> {
               style: Theme.of(context).textTheme.bodySmall,
             ),
             const SizedBox(height: 8),
-            _printedLine('printed-supplier', 'Supplier', e.supplierName ?? 'Not read'),
+            _printedLine(
+              'printed-supplier',
+              'Supplier',
+              e.supplierName ?? 'Not read',
+            ),
             _printedLine(
               'printed-date',
               'Date',
@@ -491,7 +505,7 @@ class _ReceiptReviewScreenState extends State<ReceiptReviewScreen> {
   List<Widget> _expenseFields(ColorScheme scheme) {
     final dateHint = _date == null
         ? 'No confirmed AD date was read. Choose the date yourself; a printed '
-            'date is never converted for you.'
+              'date is never converted for you.'
         : null;
     return [
       Text(
@@ -508,7 +522,8 @@ class _ReceiptReviewScreenState extends State<ReceiptReviewScreen> {
           labelText: 'Supplier or shop',
           border: OutlineInputBorder(),
         ),
-        validator: (v) => ExpenseValidators.merchantName(v) ?? _server('merchant_name'),
+        validator: (v) =>
+            ExpenseValidators.merchantName(v) ?? _server('merchant_name'),
       ),
       const SizedBox(height: 16),
       if (_extraction.currencySupported == false) ...[
@@ -530,7 +545,8 @@ class _ReceiptReviewScreenState extends State<ReceiptReviewScreen> {
           prefixText: 'NPR ',
           border: OutlineInputBorder(),
         ),
-        validator: (v) => ExpenseValidators.amount(v) ?? _server('amount_paisa'),
+        validator: (v) =>
+            ExpenseValidators.amount(v) ?? _server('amount_paisa'),
       ),
       const SizedBox(height: 16),
       DropdownButtonFormField<String>(
@@ -541,17 +557,20 @@ class _ReceiptReviewScreenState extends State<ReceiptReviewScreen> {
         decoration: InputDecoration(
           labelText: 'Category - required',
           border: const OutlineInputBorder(),
-          errorText: _categoryError
+          errorText: _categoryError,
         ),
         items: [
           for (final c in widget.categories)
             DropdownMenuItem<String>(value: c.id, child: Text(c.name)),
         ],
-        onChanged: _saving ? null : (v) => setState(() {
-          _categoryId = v;
-          _categoryError = null;
-        }),
-        validator: (v) => ExpenseValidators.category(v) ?? _server('category_id'),
+        onChanged: _saving
+            ? null
+            : (v) => setState(() {
+                _categoryId = v;
+                _categoryError = null;
+              }),
+        validator: (v) =>
+            ExpenseValidators.category(v) ?? _server('category_id'),
       ),
       const SizedBox(height: 16),
       InputDecorator(
@@ -604,7 +623,8 @@ class _ReceiptReviewScreenState extends State<ReceiptReviewScreen> {
           border: OutlineInputBorder(),
         ),
         validator: (v) =>
-            ExpenseValidators.printedDate(_calendar, v) ?? _server('original_date_text'),
+            ExpenseValidators.printedDate(_calendar, v) ??
+            _server('original_date_text'),
       ),
       const SizedBox(height: 16),
       TextFormField(
@@ -649,7 +669,9 @@ class _ReceiptReviewScreenState extends State<ReceiptReviewScreen> {
   /// expects to find it when they reopen the expense.
   Widget _discountNotSavedNote(ColorScheme scheme) {
     final paisa = _extraction.printedDiscount.paisa;
-    final what = paisa == null ? 'The printed discount' : 'The printed discount (${formatNpr(paisa)})';
+    final what = paisa == null
+        ? 'The printed discount'
+        : 'The printed discount (${formatNpr(paisa)})';
     return Card(
       key: const Key('discount-not-saved-note'),
       color: scheme.surfaceContainerHighest,
@@ -690,6 +712,7 @@ class _ReceiptReviewScreenState extends State<ReceiptReviewScreen> {
               controller: _items,
               enabled: !_saving,
               expenseTotalPaisa: parseRupeesToPaisa(_amount.text),
+              onUseItemsTotal: _useItemsTotal,
             ),
           ],
         ),

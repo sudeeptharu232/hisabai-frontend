@@ -21,7 +21,10 @@ const int itemRoundingTolerancePaisa = roundingTolerancePaisa;
 /// `1500` -> `1.5`, `2000` -> `2`, `1` -> `0.001`.
 String quantityMilliToText(int milli) {
   final whole = milli ~/ 1000;
-  final fraction = (milli % 1000).toString().padLeft(3, '0').replaceFirst(RegExp(r'0+$'), '');
+  final fraction = (milli % 1000)
+      .toString()
+      .padLeft(3, '0')
+      .replaceFirst(RegExp(r'0+$'), '');
   return fraction.isEmpty ? '$whole' : '$whole.$fraction';
 }
 
@@ -30,7 +33,9 @@ String quantityMilliToText(int milli) {
 /// more than zero and at most [maxQuantityMilli]. ASCII or Devanagari digits.
 int? parseQuantityMilli(String? input) {
   if (input == null) return null;
-  final text = _digitsToAscii(input.trim().replaceAll(',', '').replaceAll(' ', ''));
+  final text = _digitsToAscii(
+    input.trim().replaceAll(',', '').replaceAll(' ', ''),
+  );
   final match = RegExp(r'^(\d{1,7})?(?:\.(\d{1,3}))?$').firstMatch(text);
   if (match == null) return null;
 
@@ -38,7 +43,8 @@ int? parseQuantityMilli(String? input) {
   final fraction = match.group(2);
   if (whole == null && fraction == null) return null;
 
-  final milli = (whole == null ? 0 : int.parse(whole)) * 1000 +
+  final milli =
+      (whole == null ? 0 : int.parse(whole)) * 1000 +
       (fraction == null ? 0 : int.parse(fraction.padRight(3, '0')));
   if (milli < 1 || milli > maxQuantityMilli) return null;
   return milli;

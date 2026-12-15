@@ -115,6 +115,10 @@ String _fieldText(WidgetTester tester, String key) =>
 String _text(WidgetTester tester, String key) =>
     tester.widget<Text>(find.byKey(Key(key))).data ?? '';
 
+/// Text of a `Text.rich` (its `data` is null), for the colored items-total lines.
+String _richText(WidgetTester tester, String key) =>
+    tester.widget<Text>(find.byKey(Key(key))).textSpan!.toPlainText();
+
 void main() {
   group('scan screen', () {
     testWidgets('shows the privacy notice before anything is sent', (
@@ -766,6 +770,239 @@ void main() {
 
       expect(find.byKey(const Key('item-description-0')), findsOneWidget);
     });
+  });
+
+  group('F0.1: the Total is never replaced silently', () {
+    // The exact case that used to break: items add up to the subtotal, the printed total
+    // adds tax on top. 1,000.00 + 130.00 tax = 1,130.00.
+    Map<String, Object?> vatBody() => extractionBody(
+      prefill: {
+        'merchant_name': 'Himal Traders',
+        'amount_paisa': 113000,
+        'currency': 'NPR',
+        'subtotal_paisa': 100000,
+        'tax_paisa': 13000,
+        'expense_date': '2026-10-27',
+        'original_date_text': '2026-10-27',
+        'original_calendar': 'AD',
+      },
+      warnings: <Object?>[],
+      receipt: receiptJson(
+        lineItems: [
+          {
+            'index': 0,
+            'description': 'Goods',
+            'quantity': {'text': '1', 'value': 1.0},
+            'unit_price': {'text': '1,000.00', 'paisa': 100000},
+            'line_total': {'text': '1,000.00', 'paisa': 100000},
+          },
+        ],
+      ),
+    );
+
+    testWidgets(
+      'the Total starts as read and the items total is shown separately',
+      (tester) async {
+        final h = ReceiptHarness();
+        await openReview(tester, h);
+
+        expect(_fieldText(tester, 'review-amount'), paisaToInputText(316400));
+        expect(_richText(tester, 'line-items-total'), contains('NPR 2,860.00'));
+      },
+    );
+
+    testWidgets('editing an item does not change the Total', (tester) async {
+      final h = ReceiptHarness();
+      await openReview(tester, h);
+
+      await tester.enterText(
+        find.byKey(const Key('item-line-total-0')),
+        '2600',
+      );
+      await tester.pump();
+
+      expect(_richText(tester, 'line-items-total'), contains('NPR 2,960.00'));
+      expect(_fieldText(tester, 'review-amount'), paisaToInputText(316400));
+
+      await tester.tap(find.byKey(const Key('add-line-item')));
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('remove-item-1')));
+      await tester.pumpAndSettle();
+      expect(_fieldText(tester, 'review-amount'), paisaToInputText(316400));
+    });
+
+    testWidgets('the printed Total survives Save, even after items were edited', (
+      tester,
+    ) async {
+      final h = ReceiptHarness();
+      await openReview(tester, h);
+      await chooseCategory(tester, 'Inventory & supplies');
+      // Saving validates the items; that used to rewrite the Total from the items.
+      await tester.enterText(
+        find.byKey(const Key('item-description-0')),
+        'Edited item',
+      );
+      await tester.pump();
+
+      await tapSave(tester);
+
+      final body = h.createBodies.single;
+      expect(body['amount_paisa'], 316400);
+      expect(body['subtotal_paisa'], 280000);
+      expect(body['tax_paisa'], 36400);
+      expect((body['items'] as List<dynamic>).length, 2);
+    });
+
+    testWidgets('a tax-inclusive receipt is saved with its printed total', (
+      tester,
+    ) async {
+      final h = ReceiptHarness()..body = vatBody();
+      await openReview(tester, h);
+      await chooseCategory(tester, 'Inventory & supplies');
+
+      expect(_fieldText(tester, 'review-amount'), paisaToInputText(113000));
+      await tapSave(tester);
+
+      expect(h.createCalls, 1);
+      final body = h.createBodies.single;
+      expect(body['amount_paisa'], 113000);
+      expect(body['subtotal_paisa'], 100000);
+      expect(body['tax_paisa'], 13000);
+    });
+
+    testWidgets('a total the person typed is the total that is saved', (
+      tester,
+    ) async {
+      final h = ReceiptHarness()..body = vatBody();
+      await openReview(tester, h);
+      await chooseCategory(tester, 'Inventory & supplies');
+      await tester.enterText(find.byKey(const Key('review-amount')), '1130');
+      await tester.enterText(find.byKey(const Key('review-tax')), '130');
+
+      await tapSave(tester);
+
+      expect(h.createBodies.single['amount_paisa'], 113000);
+    });
+
+    testWidgets('"Use items total" changes the Total only when tapped', (
+      tester,
+    ) async {
+      final h = ReceiptHarness();
+      await openReview(tester, h);
+
+      expect(find.byKey(const Key('use-items-total')), findsOneWidget);
+      expect(_fieldText(tester, 'review-amount'), paisaToInputText(316400));
+
+      await tester.tap(find.byKey(const Key('use-items-total')));
+      await tester.pump();
+
+      expect(_fieldText(tester, 'review-amount'), paisaToInputText(286000));
+      expect(
+        find.byKey(const Key('use-items-total')),
+        findsNothing,
+        reason: 'nothing left to use once the totals agree',
+      );
+    });
+
+    testWidgets(
+      'after "Use items total" the old subtotal and tax are checked, not ignored',
+      (tester) async {
+        final h = ReceiptHarness();
+        await openReview(tester, h);
+        await chooseCategory(tester, 'Other');
+        await tester.tap(find.byKey(const Key('use-items-total')));
+        await tester.pump();
+
+        await tapSave(tester);
+
+        expect(
+          h.createCalls,
+          0,
+          reason: 'subtotal + tax no longer equals the total',
+        );
+        expect(
+          find.textContaining('Subtotal plus tax must equal the total'),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets(
+      'an unreadable item amount makes the items total incomplete: no button',
+      (tester) async {
+        final h = ReceiptHarness();
+        await openReview(tester, h);
+
+        await tester.enterText(
+          find.byKey(const Key('item-line-total-0')),
+          'abc',
+        );
+        await tester.pump();
+
+        expect(find.byKey(const Key('use-items-total')), findsNothing);
+        expect(find.byKey(const Key('line-items-incomplete')), findsOneWidget);
+        expect(_fieldText(tester, 'review-amount'), paisaToInputText(316400));
+      },
+    );
+  });
+
+  group('F0.7: a photo lost when Android ended the app', () {
+    testWidgets('is shown for checking and is not sent', (tester) async {
+      final h = ReceiptHarness();
+      final picker = FakeReceiptImagePicker([], recovered: [preparedImage()]);
+      await pumpScan(tester, h, picker);
+
+      expect(picker.recoverCalls, 1);
+      expect(find.byKey(const Key('receipt-recovered-note')), findsOneWidget);
+      expect(find.byKey(const Key('receipt-preview')), findsOneWidget);
+      expect(
+        h.extractCalls,
+        0,
+        reason: 'nothing is sent until the person taps Read receipt',
+      );
+
+      await tapRead(tester);
+      expect(find.text('Review receipt'), findsOneWidget);
+      expect(
+        h.createCalls,
+        0,
+        reason: 'review still needs the person to confirm',
+      );
+    });
+
+    testWidgets('nothing to recover changes nothing', (tester) async {
+      final h = ReceiptHarness();
+      final picker = FakeReceiptImagePicker([]);
+      await pumpScan(tester, h, picker);
+
+      expect(picker.recoverCalls, 1);
+      expect(find.byKey(const Key('receipt-recovered-note')), findsNothing);
+      expect(find.byKey(const Key('receipt-preview')), findsNothing);
+      expect(find.byKey(const Key('receipt-error')), findsNothing);
+    });
+
+    testWidgets(
+      'a failed recovery says so and the person can take the photo again',
+      (tester) async {
+        final h = ReceiptHarness();
+        final picker = FakeReceiptImagePicker(
+          [preparedImage()],
+          recovered: [
+            const ReceiptImageException(
+              'The photo you were taking could not be recovered. Take it again.',
+            ),
+          ],
+        );
+        await pumpScan(tester, h, picker);
+
+        expect(find.byKey(const Key('receipt-error')), findsOneWidget);
+        expect(find.textContaining('could not be recovered'), findsOneWidget);
+
+        await pickFromGallery(tester);
+        expect(find.byKey(const Key('receipt-preview')), findsOneWidget);
+        expect(find.byKey(const Key('receipt-recovered-note')), findsNothing);
+      },
+    );
   });
 
   group('entry point', () {

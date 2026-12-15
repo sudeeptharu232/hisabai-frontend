@@ -2,7 +2,8 @@ import 'dart:async';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:flutter/services.dart' show PlatformException;
+import 'package:flutter/services.dart'
+    show MissingPluginException, PlatformException;
 import 'package:image_picker/image_picker.dart';
 
 /// The server's upload limit: `RECEIPTS_MAX_UPLOAD_KB`, 6144 KB by default
@@ -124,12 +125,20 @@ class ReceiptImagePicker {
     ImagePicker? picker,
     ImageShrinker? shrinker,
     this.maxBytes = receiptMaxUploadBytes,
+    this.recoveryTimeout = defaultRecoveryTimeout,
   }) : _picker = picker ?? ImagePicker(),
        _shrink = shrinker ?? shrinkToPng;
 
   final ImagePicker _picker;
   final ImageShrinker _shrink;
   final int maxBytes;
+
+  /// How long [recoverLost] waits for the picker to answer before giving up.
+  final Duration recoveryTimeout;
+
+  /// Asking the picker for a lost photo is a local call that normally answers at once. This
+  /// bounds the wait, so a call that never answers cannot leave the scan screen preparing forever.
+  static const Duration defaultRecoveryTimeout = Duration(seconds: 5);
 
   /// Longest side asked of the picker. Matches the server's own limit
   /// (`RECEIPTS_MAX_DIMENSION`, 2560), so nothing larger is ever useful.
@@ -164,6 +173,54 @@ class ReceiptImagePicker {
     } on Exception {
       throw const ReceiptImageException(
         'This image could not be read. Try another photo.',
+      );
+    }
+    return prepare(bytes);
+  }
+
+  /// Android can end the app while the camera is open (low memory). The photo then arrives
+  /// with no screen waiting for it. This asks the picker for such a photo and makes it safe to
+  /// send exactly like a picked one.
+  ///
+  /// Returns null when there is nothing to recover (the normal case), on platforms that do
+  /// not support recovery, or when what was recovered is not an image. Throws a
+  /// [ReceiptImageException] when something WAS lost but could not be recovered. It only
+  /// returns the photo: nothing is sent until the person has seen it and asks to read it.
+  ///
+  /// If the picker does not answer within [recoveryTimeout] this gives up and returns null, the
+  /// same as "nothing to recover", so the person can simply take the photo again. That is not
+  /// an error and never starts an upload. An answer that arrives later is ignored.
+  Future<PreparedReceiptImage?> recoverLost() async {
+    final LostDataResponse response;
+    try {
+      response = await _picker.retrieveLostData().timeout(recoveryTimeout);
+    } on TimeoutException {
+      // Deliberately before the generic handler: a picker that never answers is not a failure
+      // to explain. The late result, if any, is dropped (nothing is listening for it).
+      return null;
+    } on MissingPluginException {
+      return null; // no image picker on this platform (for example in a unit test)
+    } on Exception {
+      throw const ReceiptImageException(
+        'The photo you were taking could not be recovered. Take it again.',
+      );
+    }
+
+    if (response.isEmpty) return null;
+    if (response.exception != null) {
+      throw const ReceiptImageException(
+        'The photo you were taking could not be recovered. Take it again.',
+      );
+    }
+    final file = response.file;
+    if (file == null || response.type == RetrieveType.video) return null;
+
+    final Uint8List bytes;
+    try {
+      bytes = await file.readAsBytes();
+    } on Exception {
+      throw const ReceiptImageException(
+        'The photo you were taking could not be recovered. Take it again.',
       );
     }
     return prepare(bytes);

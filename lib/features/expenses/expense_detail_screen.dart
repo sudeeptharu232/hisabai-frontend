@@ -45,8 +45,9 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
 
   // The list does not carry items, so an expense opened from it has none loaded yet:
   // they are fetched here. Saying "no items" before that would be wrong.
-  late _ItemsStatus _itemsStatus =
-      widget.expense.itemsLoaded ? _ItemsStatus.loaded : _ItemsStatus.loading;
+  late _ItemsStatus _itemsStatus = widget.expense.itemsLoaded
+      ? _ItemsStatus.loaded
+      : _ItemsStatus.loading;
   String? _itemsError;
 
   @override
@@ -61,8 +62,10 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
       _itemsError = null;
     });
     try {
-      final fetched =
-          await widget.repository.getExpense(widget.businessId, widget.expense.id);
+      final fetched = await widget.repository.getExpense(
+        widget.businessId,
+        widget.expense.id,
+      );
       if (!mounted) return;
       setState(() {
         // If the person already edited this expense meanwhile, that newer copy stays.
@@ -90,9 +93,9 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
     );
     if (updated != null && mounted) {
       setState(() => _expense = updated);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Items saved')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Items saved')));
     }
   }
 
@@ -109,9 +112,9 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
     );
     if (updated != null && mounted) {
       setState(() => _expense = updated);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Changes saved')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Changes saved')));
     }
   }
 
@@ -148,9 +151,15 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
     } on ApiException catch (e) {
       if (!mounted) return;
       setState(() => _deleting = false);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(e.message)));
     }
   }
+
+  /// Edit and Delete (and editing items) are offered only to the people allowed to, and never
+  /// for an expense that a purchase created.
+  bool get _canModify => widget.canModify && !_expense.isPurchaseLinked;
 
   @override
   Widget build(BuildContext context) {
@@ -160,7 +169,7 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
       appBar: AppBar(
         title: const Text('Expense'),
         actions: [
-          if (widget.canModify) ...[
+          if (_canModify) ...[
             IconButton(
               key: const Key('edit-expense'),
               tooltip: 'Edit',
@@ -187,6 +196,15 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
             ),
             const SizedBox(height: 4),
             Text(e.merchantName, style: Theme.of(context).textTheme.titleLarge),
+            if (e.isPurchaseLinked) ...[
+              const SizedBox(height: 12),
+              Text(
+                'This expense was created by a purchase, so it cannot be edited '
+                'or deleted here.',
+                key: const Key('purchase-linked-note'),
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ],
             const SizedBox(height: 16),
             _Row(label: 'Category', value: e.category.name),
             _Row(label: 'Date (AD)', value: formatApiDate(e.expenseDate)),
@@ -197,14 +215,15 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
               ),
             if (e.subtotalPaisa != null)
               _Row(label: 'Subtotal', value: formatNpr(e.subtotalPaisa!)),
-            if (e.taxPaisa != null) _Row(label: 'Tax', value: formatNpr(e.taxPaisa!)),
+            if (e.taxPaisa != null)
+              _Row(label: 'Tax', value: formatNpr(e.taxPaisa!)),
             if (e.notes != null) _Row(label: 'Notes', value: e.notes!),
             const SizedBox(height: 24),
             _ItemsSection(
               expense: e,
               status: _itemsStatus,
               error: _itemsError,
-              canModify: widget.canModify && !_deleting,
+              canModify: _canModify && !_deleting,
               onEdit: () => unawaited(_editItems()),
               onRetry: () => unawaited(_loadItems()),
             ),
@@ -255,7 +274,9 @@ class _ItemsSection extends StatelessWidget {
                     style: theme.textTheme.titleMedium,
                   ),
                 ),
-                if (canModify && status == _ItemsStatus.loaded && items.isNotEmpty)
+                if (canModify &&
+                    status == _ItemsStatus.loaded &&
+                    items.isNotEmpty)
                   TextButton.icon(
                     key: const Key('edit-items'),
                     icon: const Icon(Icons.edit, size: 18),
@@ -280,7 +301,11 @@ class _ItemsSection extends StatelessWidget {
           Row(
             key: Key('items-loading'),
             children: [
-              SizedBox(height: 18, width: 18, child: CircularProgressIndicator(strokeWidth: 2)),
+              SizedBox(
+                height: 18,
+                width: 18,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
               SizedBox(width: 12),
               Text('Loading items...'),
             ],
@@ -323,7 +348,8 @@ class _ItemsSection extends StatelessWidget {
           ];
         }
         return [
-          for (var i = 0; i < items.length; i++) _ItemTile(index: i, item: items[i]),
+          for (var i = 0; i < items.length; i++)
+            _ItemTile(index: i, item: items[i]),
           ItemsTotalSummary(
             itemsTotalPaisa: expense.itemsTotalPaisa,
             expenseTotalPaisa: expense.amountPaisa,
@@ -360,12 +386,15 @@ class _ItemTile extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(item.name, style: theme.textTheme.bodyLarge),
-                if (detail.isNotEmpty) Text(detail, style: theme.textTheme.bodySmall),
+                if (detail.isNotEmpty)
+                  Text(detail, style: theme.textTheme.bodySmall),
                 if (item.lineTotalMatches == false && calculated != null)
                   Text(
                     'Quantity x unit price is ${formatNpr(calculated)}.',
                     key: Key('item-$index-mismatch'),
-                    style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.tertiary),
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.tertiary,
+                    ),
                   ),
               ],
             ),

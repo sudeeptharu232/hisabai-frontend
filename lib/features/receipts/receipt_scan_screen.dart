@@ -48,6 +48,9 @@ class _ReceiptScanScreenState extends State<ReceiptScanScreen> {
       businessId: widget.business.id,
       imagePicker: widget.imagePicker,
     );
+    // Android may have ended the app while the camera was open. If a photo is waiting, show it
+    // here for the person to check; it is not sent until they tap "Read receipt".
+    unawaited(_controller.recoverLostPhoto());
   }
 
   @override
@@ -136,6 +139,16 @@ class _ReceiptScanScreenState extends State<ReceiptScanScreen> {
                 if (_controller.status == ReceiptScanStatus.preparing) ...[
                   const SizedBox(height: 16),
                   const Center(child: CircularProgressIndicator()),
+                ],
+                if (image != null && _controller.photoWasRecovered) ...[
+                  const SizedBox(height: 16),
+                  Text(
+                    'This photo was recovered after the app was interrupted while '
+                    'you were taking it. Check it, then tap "Read receipt". '
+                    'Nothing has been sent yet.',
+                    key: const Key('receipt-recovered-note'),
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
                 ],
                 if (image != null) ...[
                   const SizedBox(height: 16),

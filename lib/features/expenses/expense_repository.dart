@@ -39,10 +39,7 @@ class ExpenseRepository {
       if (from != null) 'from': formatApiDate(from),
       if (to != null) 'to': formatApiDate(to),
     };
-    final json = await _api.get(
-      '${_base(businessId)}/expenses',
-      query: params,
-    );
+    final json = await _api.get('${_base(businessId)}/expenses', query: params);
     return parseResponse(() {
       final meta = json['meta'] as Map<String, dynamic>;
       return ExpensePage(
@@ -73,8 +70,9 @@ class ExpenseRepository {
     final json = await _api.post(
       '${_base(businessId)}/expenses',
       body: input.toJson(),
-      extraHeaders:
-          idempotencyKey == null ? null : {'Idempotency-Key': idempotencyKey},
+      extraHeaders: idempotencyKey == null
+          ? null
+          : {'Idempotency-Key': idempotencyKey},
     );
     return parseResponse(
       () => Expense.fromJson(json['data'] as Map<String, dynamic>),

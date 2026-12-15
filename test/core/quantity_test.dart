@@ -21,7 +21,11 @@ void main() {
       expect(parseQuantityMilli('0.001'), 1);
       expect(parseQuantityMilli('.5'), 500);
       expect(parseQuantityMilli(' 3 '), 3000);
-      expect(parseQuantityMilli('1,000'), 1000000, reason: 'a thousands separator is ignored');
+      expect(
+        parseQuantityMilli('1,000'),
+        1000000,
+        reason: 'a thousands separator is ignored',
+      );
       expect(parseQuantityMilli('1000000'), 1000000000);
     });
 
@@ -30,14 +34,42 @@ void main() {
       expect(parseQuantityMilli('१.५'), 1500);
     });
 
-    test('refuses anything that is not a quantity above zero and within the limit', () {
-      for (final bad in [null, '', ' ', '0', '0.0', '0.000', '-1', 'abc', '1.2.3', '1.5555', '1e3', '2 kg', '1000001', '99999999']) {
-        expect(parseQuantityMilli(bad), isNull, reason: '$bad');
-      }
-    });
+    test(
+      'refuses anything that is not a quantity above zero and within the limit',
+      () {
+        for (final bad in [
+          null,
+          '',
+          ' ',
+          '0',
+          '0.0',
+          '0.000',
+          '-1',
+          'abc',
+          '1.2.3',
+          '1.5555',
+          '1e3',
+          '2 kg',
+          '1000001',
+          '99999999',
+        ]) {
+          expect(parseQuantityMilli(bad), isNull, reason: '$bad');
+        }
+      },
+    );
 
     test('round-trips with quantityMilliToText', () {
-      for (final milli in [1, 10, 100, 999, 1000, 1500, 2750, 123456, 1000000000]) {
+      for (final milli in [
+        1,
+        10,
+        100,
+        999,
+        1000,
+        1500,
+        2750,
+        123456,
+        1000000000,
+      ]) {
         expect(parseQuantityMilli(quantityMilliToText(milli)), milli);
       }
     });
@@ -55,7 +87,11 @@ void main() {
       (3333, 3000, 9999),
       (125050, 2500, 312625),
       (0, 5000, 0),
-      (10000000000, 1000000000, 10000000000000000), // maximum values: no overflow
+      (
+        10000000000,
+        1000000000,
+        10000000000000000,
+      ), // maximum values: no overflow
       (9999999999, 999999999, 9999999989000000),
     ];
 

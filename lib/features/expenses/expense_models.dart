@@ -69,6 +69,7 @@ class Expense {
     this.items = const [],
     this.itemsLoaded = false,
     this.itemsTotalPaisa,
+    this.purchaseId,
   });
 
   factory Expense.fromJson(Map<String, dynamic> json) {
@@ -89,13 +90,17 @@ class Expense {
       category: ExpenseCategory.fromJson(categoryJson),
       expenseDate: DateTime.parse(json['expense_date'] as String),
       originalDateText: json['original_date_text'] as String?,
-      originalCalendar:
-          PrintedCalendar.fromApi(json['original_calendar'] as String),
+      originalCalendar: PrintedCalendar.fromApi(
+        json['original_calendar'] as String,
+      ),
       notes: json['notes'] as String?,
       // The list endpoint has no `items` key at all; show/create/update always do.
       items: _parseItems(json['items']),
       itemsLoaded: json['items'] is List,
       itemsTotalPaisa: json['items_total_paisa'] as int?,
+      // Present (not null) when a purchase created this expense. Read leniently: an unexpected
+      // type must still count as "linked", never silently as "not linked".
+      purchaseId: json['purchase_id']?.toString(),
     );
   }
 
@@ -130,6 +135,13 @@ class Expense {
   /// The SUM of the confirmed line totals (null when there are none). Information only:
   /// it does not have to equal [amountPaisa].
   final int? itemsTotalPaisa;
+
+  /// The purchase that created this expense, or null for an ordinary expense.
+  final String? purchaseId;
+
+  /// A purchase's expense is managed through the purchase, not edited or deleted on its own.
+  /// The server enforces this too; the app just does not offer the actions.
+  bool get isPurchaseLinked => purchaseId != null;
 }
 
 /// One saved line of an expense. Money is integer paisa, quantity integer thousandths.
@@ -194,12 +206,12 @@ class ExpenseItemInput {
   final int lineTotalPaisa;
 
   Map<String, Object?> toJson() => {
-        if (id != null) 'id': id,
-        'name': name,
-        'quantity_milli': quantityMilli,
-        'unit_price_paisa': unitPricePaisa,
-        'line_total_paisa': lineTotalPaisa,
-      };
+    if (id != null) 'id': id,
+    'name': name,
+    'quantity_milli': quantityMilli,
+    'unit_price_paisa': unitPricePaisa,
+    'line_total_paisa': lineTotalPaisa,
+  };
 }
 
 class ExpensePage {
@@ -250,17 +262,17 @@ class ExpenseInput {
   final List<ExpenseItemInput>? items;
 
   Map<String, Object?> toJson() => {
-        'merchant_name': merchantName.trim(),
-        'amount_paisa': amountPaisa,
-        'category_id': categoryId,
-        'expense_date': formatApiDate(expenseDate),
-        'original_calendar': originalCalendar.apiValue,
-        'original_date_text': _blankToNull(originalDateText),
-        'subtotal_paisa': subtotalPaisa,
-        'tax_paisa': taxPaisa,
-        'notes': _blankToNull(notes),
-        if (items != null) 'items': [for (final item in items!) item.toJson()],
-      };
+    'merchant_name': merchantName.trim(),
+    'amount_paisa': amountPaisa,
+    'category_id': categoryId,
+    'expense_date': formatApiDate(expenseDate),
+    'original_calendar': originalCalendar.apiValue,
+    'original_date_text': _blankToNull(originalDateText),
+    'subtotal_paisa': subtotalPaisa,
+    'tax_paisa': taxPaisa,
+    'notes': _blankToNull(notes),
+    if (items != null) 'items': [for (final item in items!) item.toJson()],
+  };
 
   static String? _blankToNull(String? value) {
     final trimmed = value?.trim();

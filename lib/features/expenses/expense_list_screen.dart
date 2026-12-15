@@ -76,10 +76,12 @@ class _ExpenseListScreenState extends State<ExpenseListScreen> {
         ),
       ),
     );
-    if (saved != null && mounted) {
-      _snack('Expense saved');
-      await _controller.load(showSpinner: false);
-    }
+    if (!mounted) return;
+    if (saved != null) _snack('Expense saved');
+    // Refresh quietly even when the form was left without a result: a save whose answer was
+    // lost (timeout) may still have created the expense, and the person is told to check
+    // this list before saving it again.
+    await _controller.load(showSpinner: false);
   }
 
   Future<void> _scan() async {

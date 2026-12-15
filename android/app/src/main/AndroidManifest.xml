@@ -1,4 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Required for ALL build types. Without it a release build cannot reach the API at all.
+         (debug/ and profile/ also declare it for the Flutter tooling; duplicates merge fine.) -->
+    <uses-permission android:name="android.permission.INTERNET"/>
     <application
         android:label="hisabai"
         android:name="${applicationName}"

@@ -55,7 +55,8 @@ class FakeExpenseServer {
   int _nextId = 1;
   int _nextItemId = 1;
 
-  static Map<String, Object?> _category(String id, String slug, String name) => {
+  static Map<String, Object?> _category(String id, String slug, String name) =>
+      {
         'id': id,
         'name': name,
         'slug': slug,
@@ -76,28 +77,40 @@ class FakeExpenseServer {
     int? subtotal,
     int? tax,
     String? notes,
+    String? purchaseId,
   }) {
-    final expense = _build({
-      'merchant_name': merchant,
-      'amount_paisa': amountPaisa,
-      'category_id': categoryId,
-      'expense_date': date,
-      'original_calendar': calendar,
-      'original_date_text': printedText,
-      'subtotal_paisa': subtotal,
-      'tax_paisa': tax,
-      'notes': notes,
-    }, createdBy: createdBy);
+    final expense = _build(
+      {
+        'merchant_name': merchant,
+        'amount_paisa': amountPaisa,
+        'category_id': categoryId,
+        'expense_date': date,
+        'original_calendar': calendar,
+        'original_date_text': printedText,
+        'subtotal_paisa': subtotal,
+        'tax_paisa': tax,
+        'notes': notes,
+      },
+      createdBy: createdBy,
+      purchaseId: purchaseId,
+    );
     expenses.insert(0, expense);
     return expense;
   }
 
-  Map<String, Object?> _build(Map<String, dynamic> body, {int createdBy = userId}) {
-    final category = categories.firstWhere((c) => c['id'] == body['category_id']);
+  Map<String, Object?> _build(
+    Map<String, dynamic> body, {
+    int createdBy = userId,
+    String? purchaseId,
+  }) {
+    final category = categories.firstWhere(
+      (c) => c['id'] == body['category_id'],
+    );
     return {
       'id': 'exp-${_nextId++}',
       'business_id': businessId,
       'created_by': createdBy,
+      'purchase_id': purchaseId,
       'merchant_name': body['merchant_name'],
       'amount_paisa': body['amount_paisa'],
       'currency': 'NPR',
@@ -122,13 +135,18 @@ class FakeExpenseServer {
     ];
   }
 
-  Map<String, Object?> _item(Map<String, Object?> input, int position, {String? id}) {
+  Map<String, Object?> _item(
+    Map<String, Object?> input,
+    int position, {
+    String? id,
+  }) {
     final quantity = input['quantity_milli'] as int?;
     final unit = input['unit_price_paisa'] as int?;
     final total = input['line_total_paisa']! as int;
     int? calculated;
     if (quantity != null && unit != null) {
-      calculated = (unit ~/ 1000) * quantity + ((unit % 1000) * quantity + 500) ~/ 1000;
+      calculated =
+          (unit ~/ 1000) * quantity + ((unit % 1000) * quantity + 500) ~/ 1000;
     }
     return {
       'id': id ?? 'item-${_nextItemId++}',
@@ -138,22 +156,32 @@ class FakeExpenseServer {
       'unit_price_paisa': unit,
       'line_total_paisa': total,
       'calculated_line_total_paisa': calculated,
-      'line_total_matches': calculated == null ? null : (calculated - total).abs() <= 100,
+      'line_total_matches': calculated == null
+          ? null
+          : (calculated - total).abs() <= 100,
     };
   }
 
   /// The expense as show/create/update return it: with `items` and `items_total_paisa`.
   Map<String, Object?> withItems(Map<String, Object?> expense) {
     final items = itemsByExpense[expense['id']] ?? const [];
-    final total = items.fold<int>(0, (sum, i) => sum + (i['line_total_paisa']! as int));
-    return {...expense, 'items': items, 'items_total_paisa': items.isEmpty ? null : total};
+    final total = items.fold<int>(
+      0,
+      (sum, i) => sum + (i['line_total_paisa']! as int),
+    );
+    return {
+      ...expense,
+      'items': items,
+      'items_total_paisa': items.isEmpty ? null : total,
+    };
   }
 
   /// Replaces the items like the real server (matching ids update, no id creates, omitted
   /// ones are removed). Returns an error response, or null when the items were accepted.
   http.Response? _syncItems(String expenseId, List<dynamic> submitted) {
     final existing = {
-      for (final item in itemsByExpense[expenseId] ?? const <Map<String, Object?>>[])
+      for (final item
+          in itemsByExpense[expenseId] ?? const <Map<String, Object?>>[])
         item['id']! as String: item,
     };
     final errors = <String, List<String>>{};
@@ -166,7 +194,9 @@ class FakeExpenseServer {
         errors['items.$i.name'] = ['This item name is not accepted.'];
       }
       if (row['line_total_paisa'] is! int) {
-        errors['items.$i.line_total_paisa'] = ['The items.$i.line_total_paisa field is required.'];
+        errors['items.$i.line_total_paisa'] = [
+          'The items.$i.line_total_paisa field is required.',
+        ];
       }
       final id = row['id'];
       if (id != null && !existing.containsKey(id)) {
@@ -203,7 +233,11 @@ class FakeExpenseServer {
         meJson(
           user: userJson(id: userId),
           businesses: [
-            businessJson(id: businessId, name: 'Himal Kirana Pasal', role: isOwner ? 'owner' : 'member'),
+            businessJson(
+              id: businessId,
+              name: 'Himal Kirana Pasal',
+              role: isOwner ? 'owner' : 'member',
+            ),
           ],
         ),
       );
@@ -238,13 +272,18 @@ class FakeExpenseServer {
             if (patchGateNow != null) await patchGateNow.future;
             if (failItemPatchTimes > 0) {
               failItemPatchTimes--;
-              return jsonResponse(patchFailureStatus, {'message': 'Something internal broke.'});
+              return jsonResponse(patchFailureStatus, {
+                'message': 'Something internal broke.',
+              });
             }
             final refused = _syncItems(id, submittedItems);
             if (refused != null) return refused;
           }
           final merged = {...expenses[index], ...body};
-          final rebuilt = _build(merged.cast<String, dynamic>(), createdBy: expenses[index]['created_by']! as int);
+          final rebuilt = _build(
+            merged.cast<String, dynamic>(),
+            createdBy: expenses[index]['created_by']! as int,
+          );
           rebuilt['id'] = id;
           expenses[index] = rebuilt;
           return jsonResponse(200, {'data': withItems(rebuilt)});
@@ -272,7 +311,9 @@ class FakeExpenseServer {
     final page = int.parse(params['page'] ?? '1');
 
     final filtered = expenses.where((e) {
-      if (q != null && !(e['merchant_name']! as String).toLowerCase().contains(q)) return false;
+      if (q != null &&
+          !(e['merchant_name']! as String).toLowerCase().contains(q))
+        return false;
       if (categoryId != null && e['category_id'] != categoryId) return false;
       return true;
     }).toList();
@@ -300,7 +341,8 @@ class FakeExpenseServer {
       final (firstBody, expenseId) = _creationKeys[key]!;
       if (firstBody != request.body) {
         return jsonResponse(409, {
-          'message': 'This request key was already used to save a different expense. Check your expenses before saving again.',
+          'message':
+              'This request key was already used to save a different expense. Check your expenses before saving again.',
           'code': 'idempotency_key_reused',
         });
       }
@@ -324,7 +366,8 @@ class FakeExpenseServer {
       if (refused != null) return refused;
     }
     expenses.insert(0, expense);
-    if (key != null) _creationKeys[key] = (request.body, expense['id']! as String);
+    if (key != null)
+      _creationKeys[key] = (request.body, expense['id']! as String);
     return jsonResponse(201, {'data': withItems(expense)});
   }
 }

@@ -19,10 +19,13 @@ void main() {
     expect(keys, hasLength(2000));
   });
 
-  test('the generator is deterministic for a given random source (so it is testable)', () {
-    expect(newIdempotencyKey(Random(7)), newIdempotencyKey(Random(7)));
-    expect(newIdempotencyKey(Random(7)), isNot(newIdempotencyKey(Random(8))));
-  });
+  test(
+    'the generator is deterministic for a given random source (so it is testable)',
+    () {
+      expect(newIdempotencyKey(Random(7)), newIdempotencyKey(Random(7)));
+      expect(newIdempotencyKey(Random(7)), isNot(newIdempotencyKey(Random(8))));
+    },
+  );
 
   test('bytes below 16 keep their leading zero so the length never varies', () {
     for (var seed = 0; seed < 200; seed++) {

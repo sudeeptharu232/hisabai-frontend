@@ -18,8 +18,8 @@ class ApiClient {
     required http.Client httpClient,
     required TokenStore tokenStore,
     this.timeout = const Duration(seconds: 15),
-  })  : _http = httpClient,
-        _tokenStore = tokenStore;
+  }) : _http = httpClient,
+       _tokenStore = tokenStore;
 
   final ApiConfig config;
   final Duration timeout;
